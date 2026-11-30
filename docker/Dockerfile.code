@@ -1,0 +1,20 @@
+# 代码层快速更新镜像
+#
+# 适用场景：只改了 Python 代码（src/、web_app.py），依赖没变。
+# 为什么要它：完整构建需要重装 requirements，在慢网环境下可能几十分钟；
+#            这个文件基于已装好依赖的基础镜像，只叠一层代码，几秒完成。
+#
+# 用法：
+#   docker tag zhilinainovel:latest zhilinainovel:base   # 首次：把依赖齐全的镜像固定为基础层
+#   docker build -f docker/Dockerfile.code -t zhilinainovel:latest .
+#
+# 依赖（requirements.txt）变了才需要回到 docker/Dockerfile 全量构建。
+
+FROM zhilinainovel:base
+
+WORKDIR /app
+
+COPY src/ ./src/
+COPY web_app.py ./
+COPY .streamlit/ ./.streamlit/
+COPY tests/ ./tests/

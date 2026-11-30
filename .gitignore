@@ -31,6 +31,16 @@ Thumbs.db
 
 # Project specific
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 outputs/
 logs/
+data/
+backups/
+
+# 部署敏感文件（不入库）
+.env
+nginx/.htpasswd
+.streamlit/secrets.toml
+docker-compose.override.yml
