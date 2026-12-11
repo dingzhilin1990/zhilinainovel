@@ -368,6 +368,7 @@ def render(novel: dict) -> None:
                 "bible": ("世界观", 1800),
                 "characters": ("角色卡", 1400),
                 "foreshadows": ("未收伏笔", 700),
+                "assets": ("故事资产", 2400),
                 "summary": ("前情提要", 1600),
                 "prev_chapters": ("前章原文", 2600),
             }
@@ -393,6 +394,13 @@ def render(novel: dict) -> None:
             st.markdown('<div class="zin-navlabel">本章该收的伏笔</div>', unsafe_allow_html=True)
             for f in story.due_foreshadows:
                 ui.todo(f["title"], f"计划第 {f['payoff_chapter']} 章回收", "warn")
+
+        if story is not None and story.asset_block():
+            ui.spacer(8)
+            st.markdown('<div class="zin-navlabel">本章故事资产</div>', unsafe_allow_html=True)
+            with st.expander("查看注入的记忆 / 关系 / 大纲", expanded=False):
+                st.caption("与正文冲突时以正文为准；这些事实会自动进入本章提示词。")
+                st.code(story.asset_block()[:1800], language="text")
 
         ui.spacer(10)
         _materials_panel(nid, cur)

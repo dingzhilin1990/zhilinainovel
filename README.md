@@ -7,7 +7,7 @@
 
 > AI 小说创作工作台 —— 项目化管理 · 长篇记忆 · 流式写作 · 素材与基因 · 榜单洞察 · 烂尾续写 · 定时巡检 · 一键成书
 
-**当前版本：v0.10.0** —— 补齐 **M7 定时任务**：自动备份、项目体检、AI 味巡检、榜单提醒（零 token，跑完留痕）
+**当前版本：v0.11.0** —— **故事资产接入核心写作链路**：导入的资产不再只是陈列，而是按字符预算注入每章上下文（故事记忆 / 人物关系 / 分级大纲 / 情节分析 / 文风预设），并新增「故事资产」页与 13 个只读资产接口
 
 ## 它解决什么问题
 
@@ -53,7 +53,7 @@
 
 ## 界面
 
-十二个页面，各管一件事，不再是"一排按钮"：
+十三个页面，各管一件事，不再是"一排按钮"：
 
 | 页面 | 作用 |
 |---|---|
@@ -68,6 +68,7 @@
 | **榜单** | 粘贴榜单文本 → 题材分布、热词、与上一份快照的名次对比（新上榜 / 掉榜 / 升降）。不抓站，纯本地解析 |
 | **烂尾续写** | 上传没写完的书 → 读出主线、断点、角色现状、未回收线索 → 立成项目（原作标已定稿）→ 按报告规划后续细纲 |
 | **定时任务** | 到点自动跑：数据库热备与轮转、项目体检（逾期伏笔 / 断更 / 缺细纲）、全书 AI 味巡检、榜单采集提醒。五段式 cron（每天 / 每 N 小时 / 每周 / 自定义），改完最多 30 秒生效，跑完留运行日志 |
+| **故事资产**（v0.11） | 检索故事记忆、按人物/类型筛关系、查看组织与职业、分级大纲、情绪曲线、文风预设，以及「本章模型到底看到了什么」的写作上下文透视 |
 | **拆书 · 导入导出** | 拆结构（反推设定）、拆基因（分析并入库 + 情绪曲线）、TXT 切章导入、TXT / Markdown / EPUB 导出 |
 
 视觉上是一套「深空蓝 · 玻璃冷光」的主题：深海蓝渐变底、半透明玻璃面板、亮蓝只用在
@@ -94,6 +95,8 @@
 | **题材基因** | 内置 10 种：虐文带「糖→虐→痛→释」节拍与四条雷区，古文带「短句、实词、留白」约束；写正文时按题材替换通用要求 |
 | **榜单洞察** | 快照式记录榜单，题材占比、书名热词、两次采集的名次变化 |
 | **定时任务** | cron 到点触发：备份 / 体检 / AI 味巡检 / 榜单提醒；单实例调度 + 心跳可视，不会两个容器跑重 |
+| **故事资产**（v0.11） | 9 张扩展资产表（大纲 / 关系 / 组织 / 成员 / 记忆 / 职业 / 文风 / 情节分析）；按 `CTX_ASSET_*` 预算注入写作上下文，附只读检索 API 与可交互的资产页 |
+| **导入数据归一化**（v0.11） | 外部资产导入后自动对齐伏笔状态/章号、角色类型与能力、章节摘要与细纲，避免「数据在库里但产品认不出来」 |
 | **烂尾续写** | 读全文（开头 + 结尾）→ 主线/断点/角色/线索报告 → 原作入库 → 续写细纲 |
 | TXT 导入 | 按 `第X章` 自动切章，支持 UTF-8 / GBK |
 | 导出 | TXT / Markdown / EPUB（可直接进微信读书、Apple Books） |
@@ -154,7 +157,8 @@ python -m src.main export 1 --fmt epub
 | GET | `/api/novels/{id}/overview` | 工作台聚合数据（进度/待办/到期伏笔/近七日产出） |
 | GET | `/api/novels/{id}/search?q=` | 正文全文检索 |
 | POST | `/api/novels/{id}/bootstrap` | 生成设定与首批细纲 |
-| GET | `/api/novels/{id}/context/{n}` | 预览第 n 章的注入上下文（含到期伏笔块） |
+| GET | `/api/novels/{id}/context/{n}` | 预览第 n 章的注入上下文（含到期伏笔与故事资产块） |
+| GET | `/api/novels/{id}/assets/*?q=&limit=` | 故事资产只读检索（10 个端点）：summary / memories / relationships / organizations / outlines / careers / plot-analyses / emotion-curve / writing-styles / context/{n} |
 | POST | `/api/novels/{id}/chapters/plan` | 续规划细纲 |
 | POST | `/api/novels/{id}/chapters/{n}/write` | 写正文（`stream=true` 走 SSE） |
 | PUT | `/api/novels/{id}/chapters/{n}` | 手动保存正文 / 细纲（覆盖前自动快照） |
@@ -189,25 +193,31 @@ zhilinainovel/
 │   ├── core/                业务内核，与界面无关
 │   │   ├── llm.py           统一模型调用：重试、流式 think 过滤、JSON 容错
 │   │   ├── context.py       上下文编排与预算裁剪（长篇记忆的核心）
+│   │   └── assets.py        故事资产读取与预算化注入（v0.11）
 │   │   ├── prompts.py       全部 prompt 模板与输出契约
 │   │   ├── pipeline.py      设定→细纲→正文→定稿→审校 流水线
 │   │   ├── export.py        TXT / Markdown / EPUB
 │   │   └── genres.py        题材基因库
 │   ├── database/
 │   │   ├── models.py        Novel / Chapter / ChapterVersion / Character / Foreshadow / StoryState
+│   │   ├── models_ext.py     9 张故事资产扩展表 ORM（v0.11）
+│   │   └── extend_schema.py 自动补表/补列迁移（v0.11）
 │   │   ├── repo.py          数据访问层（版本快照、检索、看板聚合）
 │   │   └── session.py       引擎与会话
 │   ├── ui/                  界面层
 │   │   ├── theme.py         主题变量与全局 CSS
 │   │   ├── components.py    页头 / 指标卡 / 空状态 / 待办条 / 字数柱状图
-│   │   └── pages/           十二个页面，各自暴露 render(novel)
+│   │   └── pages/           十三个页面，各自暴露 render(novel)
 │   ├── api/
 │   │   ├── main.py          应用入口、统一错误处理
 │   │   ├── schemas.py       请求响应模型
-│   │   └── routes/          novels / chapters / tools
+│   │   └── routes/          novels / chapters / tools / tasks / assets
+│   ├── normalize_imported.py 导入资产归一化（幂等，v0.11）
+│   ├── mumu_import.py      外部资产 JSON 导入工具
 │   ├── crawler/importer.py  TXT 切章导入
 │   └── analyzer/gene.py     基因分析
 ├── web_app.py               应用外壳：侧边导航 + 项目切换 + 页面分发
+├── ruff.toml                CI lint 规则（只拦致命错误）
 ├── .streamlit/config.toml   Streamlit 主题（与 theme.py 配套）
 ├── tests/selftest.py        离线自检（不需要 API Key）
 └── docker/  nginx/          Docker 与认证网关
@@ -235,7 +245,7 @@ python tests/selftest.py
 
 覆盖 148 项：think 流式过滤（含标签跨块切分）、TXT 切章、数据库 CRUD、完整创作流水线（假模型驱动）、
 上下文装配与预算、到期伏笔注入、版本快照与回滚、全文检索、看板聚合、三种导出格式、
-基因库/金句库的增删改查与套用、风格指纹清洗、情绪采样点清洗、全部 HTTP 接口与错误码，cron 解析与任务执行链路、备份轮转与完整性校验，以及**十二个页面的无头渲染**（共 318 项）。
+基因库/金句库的增删改查与套用、风格指纹清洗、情绪采样点清洗、全部 HTTP 接口与错误码，cron 解析与任务执行链路、备份轮转与完整性校验，以及**十三个页面的无头渲染**（共 318 项）。
 **不联网、不需要 API Key。**
 
 ## 与同类项目的取舍

@@ -15,10 +15,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from src import config
+from src.core import assets as assets_mod
 from src.database import repo
 
 
@@ -55,6 +57,8 @@ class StoryContext:
     chapter_num: int = 0
     # 本章计划回收、或已经逾期未收的伏笔 —— 必须显式提醒，否则会被忘掉
     due_foreshadows: List[Dict] = field(default_factory=list)
+    # 导入/沉淀的结构化资产：故事记忆、人物关系、组织、职业、分级大纲、情节分析
+    assets: Dict = field(default_factory=dict)
 
     # ---- 各区块 ----
 
@@ -157,6 +161,102 @@ class StoryContext:
             lines.append(f"- {item.get('title')}：{clip(item.get('detail'), 100)}（{tag}）")
         return "\n".join(lines)
 
+    def asset_block(self) -> str:
+        """把导入资产压成「本章该知道的事实」，按字符预算分段注入。
+
+        这些表是后来扩展的，老库/普通项目没有它们 —— 空则整块不出现，
+        不占用任何提示词预算。
+        """
+        a = self.assets or {}
+        if not a:
+            return ""
+        budget = getattr(config, "CTX_ASSETS", 2400)
+        out: List[str] = []
+
+        # ① 故事记忆：最有价值的长篇事实，给一半预算
+        mems = a.get("memories") or []
+        labels = {
+            "chapter_summary": "章节摘要", "character_event": "角色事件",
+            "foreshadow": "伏笔", "hook": "钩子", "plot_point": "情节点",
+        }
+        if mems:
+            lines: List[str] = []
+            used = 0
+            cap = int(budget * 0.5)
+            for m in mems:
+                txt = clip(m.get("content") or m.get("title") or "", 170)
+                if not txt:
+                    continue
+                tag = labels.get(m.get("memory_type") or "", m.get("memory_type") or "记忆")
+                line = f"- 第{m.get('timeline') or 0}章·{tag}：{txt}"
+                if used + len(line) > cap and lines:
+                    break
+                lines.append(line)
+                used += len(line)
+            if lines:
+                out.append("【故事记忆（与本章最相关，务必与正文保持一致）】\n" + "\n".join(lines))
+
+        # ② 人物关系 / 组织势力 / 职业体系
+        rel_lines: List[str] = []
+        for r in (a.get("relations") or [])[:14]:
+            desc = clip(r.get("description") or "", 60)
+            rel_lines.append(
+                f"- {r.get('source_name') or '?'} —{r.get('name') or '关联'}→ "
+                f"{r.get('target_name') or '?'}"
+                + (f"（{desc}）" if desc else "")
+            )
+        for o in (a.get("organizations") or [])[:8]:
+            bits = [x for x in (o.get("purpose"), o.get("location")) if x]
+            rel_lines.append(f"- 势力「{o.get('name') or ''}」" + ("：" + "；".join(clip(str(b), 60) for b in bits) if bits else ""))
+        for cc in (a.get("careers") or [])[:10]:
+            rel_lines.append(f"- {cc.get('character_name') or ''}：{cc.get('career_name') or ''}"
+                             + (f"·{cc.get('stage')}" if cc.get("stage") else ""))
+        if rel_lines:
+            out.append("【人物关系与势力（不得与已定事实冲突）】\n" +
+                       clip("\n".join(rel_lines), int(budget * 0.22)))
+
+        # ③ 本章分级大纲
+        ol = a.get("outline") or {}
+        st = ol.get("structure") or {}
+        if st:
+            parts = []
+            if st.get("summary"):
+                parts.append("本章梗概：" + clip(str(st["summary"]), 400))
+            for label, key in (("关键出场", "characters"), ("要点", "key_points"), ("场景", "scenes")):
+                vals = st.get(key) or []
+                if vals:
+                    parts.append(f"{label}：" + "、".join(str(x) for x in vals[:8]))
+            if st.get("emotion"):
+                parts.append("情绪基调：" + str(st["emotion"]))
+            if st.get("goal"):
+                parts.append("叙事目标：" + str(st["goal"]))
+            if parts:
+                out.append("【本章分级大纲】\n" + clip("\n".join(parts), int(budget * 0.18)))
+
+        # ④ 情节分析（冲突/情绪/钩子）
+        p = a.get("plot") or {}
+        if p:
+            hooks = p.get("hooks")
+            try:
+                hooks = json.loads(hooks) if isinstance(hooks, str) else (hooks or [])
+            except Exception:  # noqa: BLE001
+                hooks = []
+            bits = [f"阶段：{p.get('plot_stage') or ''}",
+                    f"冲突强度：{p.get('conflict_level') or 0}",
+                    f"情绪：{p.get('emotional_tone') or ''}（{p.get('emotional_intensity') or 0}）"]
+            if hooks and isinstance(hooks[0], dict):
+                bits.append("待延续钩子：" + clip(str(hooks[0].get("content") or ""), 120))
+            out.append("【上一章情节分析】\n" + clip("；".join(bits), int(budget * 0.1)))
+
+        # ⑤ 文风预设
+        styles = a.get("styles") or []
+        if styles and styles[0].get("prompt"):
+            head = styles[0].get("name") or "文风"
+            out.append(f"【文风预设·{head}】\n" + clip(str(styles[0]["prompt"]), 600))
+
+        text = "\n\n".join(x for x in out if x)
+        return clip(text, budget)
+
     def summary_block(self) -> str:
         return clip_middle(self.summary, config.CTX_SUMMARY)
 
@@ -187,6 +287,10 @@ class StoryContext:
         if fs:
             blocks.append(f"【尚未回收的伏笔】\n{fs}")
 
+        asset = self.asset_block()
+        if asset:
+            blocks.append(asset)
+
         summary = self.summary_block()
         if summary:
             blocks.append(f"【前情提要】\n{summary}")
@@ -203,6 +307,7 @@ class StoryContext:
             "due": len(self.due_block()),
             "characters": len(self.character_block()),
             "foreshadows": len(self.foreshadow_block()),
+            "assets": len(self.asset_block()),
             "summary": len(self.summary_block()),
             "prev_chapters": len(self.prev_block()),
             "total": len(self.render()),
@@ -247,15 +352,26 @@ def build_context(
     foreshadows = repo.list_foreshadows(novel_id)
     due = due_foreshadows(foreshadows, chapter_num)
 
+    try:
+        a = assets_mod.collect(novel_id, chapter_num)
+    except Exception:  # noqa: BLE001 - 资产层永远不能拖垮写作
+        a = {}
+    characters = repo.list_characters(novel_id)
+    org_names = a.get("org_names") or set()
+    if org_names:
+        # 组织/势力不是角色，别让它们混进角色卡被当成人物写
+        characters = [c for c in characters if (c.get("name") or "").strip() not in org_names]
+
     return StoryContext(
         novel=novel,
-        characters=repo.list_characters(novel_id),
+        characters=characters,
         foreshadows=foreshadows,
         summary=state.get("rolling_summary") or "",
         prev_chapters=prev,
         include_prev=include_prev,
         chapter_num=chapter_num,
         due_foreshadows=due,
+        assets=a,
     )
 
 
@@ -272,7 +388,22 @@ def due_foreshadows(foreshadows: List[Dict], chapter_num: int, limit: int = 5) -
         and int(f["payoff_chapter"]) <= chapter_num
     ]
     items.sort(key=lambda f: int(f.get("payoff_chapter") or 0))
-    return items[:limit]
+    picked = items[:limit]
+
+    # 导入项目里常有一批「已埋设、没写回收章」的开放伏笔。它们不会命中上面的
+    # 到期条件，却最容易烂尾；埋得够久（≥8 章）就补进提醒，仍受 limit 约束。
+    if len(picked) < limit:
+        stale = [
+            f
+            for f in foreshadows
+            if (f.get("status") or "open") == "open"
+            and not (f.get("payoff_chapter") or 0)
+            and (f.get("plant_chapter") or 0) > 0
+            and chapter_num - int(f["plant_chapter"]) >= 8
+        ]
+        stale.sort(key=lambda f: int(f.get("plant_chapter") or 0))
+        picked += stale[: limit - len(picked)]
+    return picked
 
 
 def chapters_digest(chapters: List[Dict], limit: int = 10) -> str:

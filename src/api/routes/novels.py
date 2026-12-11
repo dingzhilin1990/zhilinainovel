@@ -136,6 +136,7 @@ def preview_context(novel_id: int, chapter_num: int):
             "due_foreshadows": story.due_block(),
             "characters": story.character_block(),
             "foreshadows": story.foreshadow_block(),
+            "assets": story.asset_block(),
             "summary": story.summary_block(),
             "prev_chapters": story.prev_block(),
         },

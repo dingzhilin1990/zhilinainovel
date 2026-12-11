@@ -1,0 +1,11 @@
+# Ruff 配置：CI 只拦截会导致运行失败的问题，不做风格洁癖
+# 本项目含大量 Streamlit 页面 / 重导出模块，历史代码里存在不少
+# F401/F841/RUF100 之类的风格告警，全量开启会淹没真正的错误。
+target-version = "py311"
+line-length = 120
+extend-exclude = ["data", "outputs", "backups"]
+
+[lint]
+# E9  语法/缩进错误；F63/F7/F82 未定义名、无效比较、语法层面的明显 bug
+select = ["E9", "F63", "F7", "F82"]
+ignore = ["E501"]

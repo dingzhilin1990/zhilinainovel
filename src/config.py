@@ -44,6 +44,7 @@ CTX_CHARACTERS = _int("CTX_CHARACTERS", 1400)  # 角色卡
 CTX_FORESHADOW = _int("CTX_FORESHADOW", 700)   # 未回收伏笔
 CTX_SUMMARY = _int("CTX_SUMMARY", 1600)        # 滚动前情
 CTX_PREV_CHAPTERS = _int("CTX_PREV_CHAPTERS", 2600)  # 最近章节原文
+CTX_ASSETS = _int("CTX_ASSETS", 2400)         # 导入资产：故事记忆 / 关系 / 分级大纲 / 情节分析
 PREV_CHAPTER_COUNT = _int("PREV_CHAPTER_COUNT", 2)
 
 # ---- 数据库 ----

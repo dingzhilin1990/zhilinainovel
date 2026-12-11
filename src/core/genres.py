@@ -133,7 +133,7 @@ WRITE_HINTS: Dict[str, List[str]] = {
 
 
 def write_hints(genre: str) -> List[str]:
-    return WRITE_HINTS.get(genre) or []
+    return WRITE_HINTS.get(normalize_genre(genre)) or WRITE_HINTS.get(genre) or []
 
 DEFAULT_GENRE = "都市"
 
@@ -145,8 +145,22 @@ LENGTH_RULES = {
 }
 
 
+def normalize_genre(genre: str) -> str:
+    """导入项目的题材常是多值串（「奇幻、言情、青春、都市、悬疑」），
+    取第一个内置题材，避免整本书的题材基因全部落空。"""
+    import re
+
+    g = (genre or "").strip()
+    if g in GENRE_GENES:
+        return g
+    for part in re.split(r"[、,，/|;；\s]+", g):
+        if part.strip() in GENRE_GENES:
+            return part.strip()
+    return DEFAULT_GENRE
+
+
 def genre_info(genre: str) -> Dict:
-    return GENRE_GENES.get(genre) or GENRE_GENES[DEFAULT_GENRE]
+    return GENRE_GENES.get(normalize_genre(genre), GENRE_GENES[DEFAULT_GENRE])
 
 
 def genre_brief(genre: str) -> str:

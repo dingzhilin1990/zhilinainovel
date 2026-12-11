@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src import config
-from src.api.routes import chapters, novels, tasks as task_routes, tools
+from src.api.routes import assets as asset_routes, chapters, novels, tasks as task_routes, tools
 from src.core import genres, llm, scheduler, tasks as task_mod
 from src.database import repo
 from src.database.session import init_db
@@ -64,6 +64,7 @@ app.include_router(novels.router)
 app.include_router(chapters.router)
 app.include_router(tools.router)
 app.include_router(task_routes.router)
+app.include_router(asset_routes.router)
 
 
 # ---------------------------------------------------------------- 统一错误
